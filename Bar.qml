@@ -613,7 +613,13 @@ Item {
     }
   }
 
-  onBarConfigChanged: applyBarConfig()
+    onBarConfigChanged: applyBarConfig()
+
+    onBarHoveredChanged: {
+        if (!root.barHovered) {
+            hideTimer.start()
+        }
+    }
 
   function layoutEntries(region) {
     var serial = barConfigSerial
@@ -1205,32 +1211,90 @@ Item {
     }
   }
 
+  // Variants {
+  //   model: Quickshell.screens
+
+  //   delegate: Component {
+  //     DragGhostPanel {
+  //       required property var modelData
+
+  //       screen: modelData
+  //       ghostScreen: modelData
+  //     }
+  //   }
+  // }
+
+  // Variants {
+  //   model: Quickshell.screens
+
+  //   delegate: Component {
+  //     BarMoveGhostPanel {
+  //       required property var modelData
+
+  //       screen: modelData
+  //       ghostScreen: modelData
+  //     }
+  //   }
+    // }
+
+      // Variants {
+  //   model: Quickshell.screens
+
+  //   delegate: Component {
+  //     BarMoveGhostPanel {
+  //       required property var modelData
+
+  //       screen: modelData
+  //       ghostScreen: modelData
+  //     }
+  //   }
+    // }
+    
   Variants {
     model: Quickshell.screens
 
     delegate: Component {
-      DragGhostPanel {
+      HotspotPanel {
         required property var modelData
 
         screen: modelData
-        ghostScreen: modelData
       }
     }
-  }
-
-  Variants {
-    model: Quickshell.screens
-
-    delegate: Component {
-      BarMoveGhostPanel {
-        required property var modelData
-
-        screen: modelData
-        ghostScreen: modelData
-      }
     }
-  }
 
+
+    Timer {
+        id: hideTimer
+        interval: 800
+        running:true
+        onTriggered: {
+            root.barHidden = true
+        }
+    }
+    
+
+    component HotspotPanel: PanelWindow {
+        id: hotspotWindow
+        anchors {
+            top: true
+            right: true
+            left: true
+        }
+        implicitHeight: 3
+        color: "#00000000"
+        exclusiveZone: 0
+
+        MouseArea {
+            anchors.fill: parent
+            hoverEnabled: true
+            focusPolicy: Qt.NoFocus
+            onEntered: {
+                root.barHidden = false
+                hideTimer.stop()
+            }
+        }
+    }
+    
   component BarPanel: PanelWindow {
     id: barWindow
 
@@ -1240,7 +1304,7 @@ Item {
     // textures — which measures ~150ms against ~20ms to tear down. Parking
     // keeps the surface alive, so showing is only a margin change.
     visible: !remapGuard.remapping
-    exclusionMode: root.barHidden ? ExclusionMode.Ignore : ExclusionMode.Auto
+    exclusiveZone: 0
 
     ScreenMoveRemap {
       id: remapGuard
@@ -2070,7 +2134,7 @@ Item {
       running: String(customRoot.setting("exec", "")) !== ""
       repeat: true
       triggeredOnStart: true
-      onTriggered: root.runProcess(customProc)
+        onTriggered: root.runProcess(customProc)
     }
   }
 }
