@@ -1,5 +1,7 @@
 # Omarchy bar
 
+This is a fork of the first-party [`omarchy.bar`](https://github.com/omacom/omarchy) plugin (MIT licensed), customized for personal use: edge-hover reveal, popout reveal, and a theme-colored transparent backdrop. Install with `omarchy plugin add https://github.com/xhcoding/xhcoding.bar`.
+
 This is the Quickshell implementation of the Omarchy status bar. It is
 shipped as a first-party plugin of [`omarchy-shell`](../../README.md), the
 long-running shell host. The bar is mounted at startup and lives inside

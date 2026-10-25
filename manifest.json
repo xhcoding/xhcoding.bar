@@ -3,7 +3,7 @@
   "id": "xhcoding.bar",
   "name": "My Bar",
   "version": "1.0.0",
-  "author": "Omarchy",
+  "author": "xhcoding",
   "description": "Status bar with widgets",
   "kinds": [
     "bar"
