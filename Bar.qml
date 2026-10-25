@@ -33,21 +33,34 @@ Item {
     id: fallbackBarWidgetRegistry
     property var widgets: ({})
     property int revision: 0
-    function metadataFor(id) { return null }
+    function metadataFor(id) {
+      return null;
+    }
   }
   // Mirrors the on-disk `bar-off` flag so the user can hide the bar without
   // killing the entire shell. Hidden panels stay mapped but park off-screen
   // without an exclusion zone; updated by the FileView watcher further down.
   property bool barHidden: false
+  // Counts the edge hotspot panels currently hovered, one per screen, so the
+  // bar stays revealed while the pointer is on any of them.
+  property int edgeHoverCount: 0
+  readonly property bool edgeHovered: edgeHoverCount > 0
+  // A popout (calendar, tray drawer, ...) holds keyboard focus, so the bar must
+  // stay revealed while one is open and only auto-hide once it closes.
+  readonly property bool popoutOpen: root.activePopout !== null
   property string home: Quickshell.env("HOME")
   property string stateHome: home + "/.local/state"
   property string omarchyConfigDir: home + "/.config/omarchy"
   property var fallbackBarConfig: ({
-    position: "top",
-    transparent: false,
-    centerAnchor: "omarchy.clock",
-    layout: { left: [], center: [], right: [] }
-  })
+      position: "top",
+      transparent: false,
+      centerAnchor: "omarchy.clock",
+      layout: {
+        left: [],
+        center: [],
+        right: []
+      }
+    })
   property var layoutConfig: fallbackBarConfig.layout
   property string centerAnchor: ""
   property bool requestedTransparent: false
@@ -78,11 +91,38 @@ Item {
   property color barForeground: useTransparentForeground ? transparentForeground : themeForeground
   property bool foregroundAnimationEnabled: true
   property color background: Color.bar.background
+  // A fully clear bar disappears over busy wallpapers and maximized windows, so
+  // transparent mode lays a theme-colored wash behind the labels instead of
+  // going fully invisible. The wash takes the theme color opposite the
+  // wallpaper-picked text so the text keeps its contrast. It is fully opaque by
+  // default; set `bar.background-alpha` in shell.toml to make it translucent.
+  readonly property real transparentBackdropAlpha: root.background.a
+  readonly property color transparentBackground: {
+    var lum = 0.2126 * root.transparentForeground.r + 0.7152 * root.transparentForeground.g + 0.0722 * root.transparentForeground.b;
+    var wash = lum > 0.5 ? root.themeContrastForeground : root.themeForeground;
+    return Qt.rgba(wash.r, wash.g, wash.b, root.transparentBackdropAlpha);
+  }
   property color urgent: Color.bar.active
 
-  Behavior on barForeground { enabled: root.foregroundAnimationEnabled; ColorAnimation { duration: 420; easing.type: Easing.InOutCubic } }
-  Behavior on background { ColorAnimation { duration: 420; easing.type: Easing.InOutCubic } }
-  Behavior on urgent { ColorAnimation { duration: 420; easing.type: Easing.InOutCubic } }
+  Behavior on barForeground {
+    enabled: root.foregroundAnimationEnabled
+    ColorAnimation {
+      duration: 420
+      easing.type: Easing.InOutCubic
+    }
+  }
+  Behavior on background {
+    ColorAnimation {
+      duration: 420
+      easing.type: Easing.InOutCubic
+    }
+  }
+  Behavior on urgent {
+    ColorAnimation {
+      duration: 420
+      easing.type: Easing.InOutCubic
+    }
+  }
   property var tooltipTarget: null
   property var pendingTooltipTarget: null
   property string tooltipText: ""
@@ -114,203 +154,269 @@ Item {
 
   Component {
     id: pluginBarApiComponent
-    PluginBarApi { }
+    PluginBarApi {}
   }
 
   function publicLayoutConfig() {
-    return JSON.parse(JSON.stringify(root.layoutConfig || {}))
+    return JSON.parse(JSON.stringify(root.layoutConfig || {}));
   }
 
   function bindPluginBarApi(api) {
-    if (!api) return
-    api.foreground = Qt.binding(function() { return root.foreground })
-    api.barForeground = Qt.binding(function() { return root.barForeground })
-    api.background = Qt.binding(function() { return root.background })
-    api.urgent = Qt.binding(function() { return root.urgent })
-    api.fontFamily = Qt.binding(function() { return root.fontFamily })
-    api.position = Qt.binding(function() { return root.position })
-    api.vertical = Qt.binding(function() { return root.vertical })
-    api.barSize = Qt.binding(function() { return root.barSize })
-    api.transparent = Qt.binding(function() { return root.transparent })
-    api.foregroundAnimationEnabled = Qt.binding(function() { return root.foregroundAnimationEnabled })
-    api.centerSectionRevealHeld = Qt.binding(function() { return root.centerSectionRevealHeld })
-    api._centerHoverRevealSuppressed = Qt.binding(function() { return root.centerHoverRevealSuppressed })
-    root.syncPluginBarApiObjects(api)
+    if (!api)
+      return;
+    api.foreground = Qt.binding(function () {
+      return root.foreground;
+    });
+    api.barForeground = Qt.binding(function () {
+      return root.barForeground;
+    });
+    api.background = Qt.binding(function () {
+      return root.background;
+    });
+    api.urgent = Qt.binding(function () {
+      return root.urgent;
+    });
+    api.fontFamily = Qt.binding(function () {
+      return root.fontFamily;
+    });
+    api.position = Qt.binding(function () {
+      return root.position;
+    });
+    api.vertical = Qt.binding(function () {
+      return root.vertical;
+    });
+    api.barSize = Qt.binding(function () {
+      return root.barSize;
+    });
+    api.transparent = Qt.binding(function () {
+      return root.transparent;
+    });
+    api.foregroundAnimationEnabled = Qt.binding(function () {
+      return root.foregroundAnimationEnabled;
+    });
+    api.centerSectionRevealHeld = Qt.binding(function () {
+      return root.centerSectionRevealHeld;
+    });
+    api._centerHoverRevealSuppressed = Qt.binding(function () {
+      return root.centerHoverRevealSuppressed;
+    });
+    root.syncPluginBarApiObjects(api);
   }
 
   function syncPluginBarApiObjects(api) {
-    if (!api) return
-    api.activePopout = root.pluginOwnsBarObject(api.pluginId, root.activePopout)
-      ? root.activePopout : (root.activePopout ? api.foreignPopoutMarker : null)
-    api.clickTargets = root.pluginClickTargets(api.pluginId)
-    api.layoutConfig = root.publicLayoutConfig()
+    if (!api)
+      return;
+    api.activePopout = root.pluginOwnsBarObject(api.pluginId, root.activePopout) ? root.activePopout : (root.activePopout ? api.foreignPopoutMarker : null);
+    api.clickTargets = root.pluginClickTargets(api.pluginId);
+    api.layoutConfig = root.publicLayoutConfig();
   }
 
   function pluginObjectRecord(target) {
     for (var i = 0; i < pluginObjectOwners.length; i++) {
-      var record = pluginObjectOwners[i]
-      if (record && record.target === target) return record
+      var record = pluginObjectOwners[i];
+      if (record && record.target === target)
+        return record;
     }
-    return null
+    return null;
   }
 
   function markPluginObject(pluginId, target, role) {
-    var key = String(pluginId || "")
-    if (!key || !target) return false
-    var record = root.pluginObjectRecord(target)
-    if (record && record.pluginId !== key) return false
-    var next = []
+    var key = String(pluginId || "");
+    if (!key || !target)
+      return false;
+    var record = root.pluginObjectRecord(target);
+    if (record && record.pluginId !== key)
+      return false;
+    var next = [];
     for (var i = 0; i < pluginObjectOwners.length; i++) {
-      var existing = pluginObjectOwners[i]
-      if (!existing || existing.target !== target) next.push(existing)
+      var existing = pluginObjectOwners[i];
+      if (!existing || existing.target !== target)
+        next.push(existing);
     }
-    var updated = record || { target: target, pluginId: key, clickTarget: false, popout: false }
-    updated[role] = true
-    next.push(updated)
-    pluginObjectOwners = next
-    return true
+    var updated = record || {
+      target: target,
+      pluginId: key,
+      clickTarget: false,
+      popout: false
+    };
+    updated[role] = true;
+    next.push(updated);
+    pluginObjectOwners = next;
+    return true;
   }
 
   function unmarkPluginObject(pluginId, target, role) {
-    var key = String(pluginId || "")
-    var next = []
+    var key = String(pluginId || "");
+    var next = [];
     for (var i = 0; i < pluginObjectOwners.length; i++) {
-      var record = pluginObjectOwners[i]
+      var record = pluginObjectOwners[i];
       if (!record || record.target !== target || record.pluginId !== key) {
-        next.push(record)
-        continue
+        next.push(record);
+        continue;
       }
-      record[role] = false
-      if (record.clickTarget || record.popout) next.push(record)
+      record[role] = false;
+      if (record.clickTarget || record.popout)
+        next.push(record);
     }
-    pluginObjectOwners = next
+    pluginObjectOwners = next;
   }
 
   function pluginOwnsBarObject(pluginId, target) {
-    var record = target ? root.pluginObjectRecord(target) : null
-    return !!record && record.pluginId === String(pluginId || "")
+    var record = target ? root.pluginObjectRecord(target) : null;
+    return !!record && record.pluginId === String(pluginId || "");
   }
 
   function pluginClickTargets(pluginId) {
-    var out = []
+    var out = [];
     for (var i = 0; i < root.clickTargets.length; i++) {
-      var target = root.clickTargets[i]
-      if (root.pluginOwnsBarObject(pluginId, target)) out.push(target)
+      var target = root.clickTargets[i];
+      if (root.pluginOwnsBarObject(pluginId, target))
+        out.push(target);
     }
-    return out
+    return out;
   }
 
   function syncAllPluginBarApiObjects() {
-    for (var id in pluginBarApis) root.syncPluginBarApiObjects(pluginBarApis[id])
+    for (var id in pluginBarApis)
+      root.syncPluginBarApiObjects(pluginBarApis[id]);
   }
 
   function registerPluginClickTarget(pluginId, target) {
-    if (!root.markPluginObject(pluginId, target, "clickTarget")) return
-    root.registerClickTarget(target)
+    if (!root.markPluginObject(pluginId, target, "clickTarget"))
+      return;
+    root.registerClickTarget(target);
   }
 
   function unregisterPluginClickTarget(pluginId, target) {
-    if (!root.pluginOwnsBarObject(pluginId, target)) return
-    root.unregisterClickTarget(target)
-    root.unmarkPluginObject(pluginId, target, "clickTarget")
+    if (!root.pluginOwnsBarObject(pluginId, target))
+      return;
+    root.unregisterClickTarget(target);
+    root.unmarkPluginObject(pluginId, target, "clickTarget");
   }
 
   function requestPluginPopout(pluginId, owner) {
-    if (!root.markPluginObject(pluginId, owner, "popout")) return
-    root.requestPopout(owner)
+    if (!root.markPluginObject(pluginId, owner, "popout"))
+      return;
+    root.requestPopout(owner);
   }
 
   function releasePluginPopout(pluginId, owner) {
-    if (!root.pluginOwnsBarObject(pluginId, owner)) return
-    root.releasePopout(owner)
-    root.unmarkPluginObject(pluginId, owner, "popout")
+    if (!root.pluginOwnsBarObject(pluginId, owner))
+      return;
+    root.releasePopout(owner);
+    root.unmarkPluginObject(pluginId, owner, "popout");
   }
 
   function pluginBarApiFor(pluginId, moduleName, registered) {
-    var key = String(pluginId || "")
-    if (!key) return null
+    var key = String(pluginId || "");
+    if (!key)
+      return null;
 
-    var pluginShell = null
+    var pluginShell = null;
     if (registered && root.shell && typeof root.shell.pluginShellForId === "function") {
       // Only the trusted built-in bar receives ShellRoot and can request a
       // service-capable facade for the widget it is instantiating.
-      pluginShell = root.shell.pluginShellForId(moduleName)
+      pluginShell = root.shell.pluginShellForId(moduleName);
     } else if (root.shell && typeof root.shell.pluginShellForBarEntry === "function") {
       // Replacement bars receive a service-less entry facade. Giving an
       // untrusted bar a generic facade factory would let it retrieve another
       // third-party plugin's live service object.
-      pluginShell = root.shell.pluginShellForBarEntry(key, moduleName)
+      pluginShell = root.shell.pluginShellForBarEntry(key, moduleName);
     }
 
     if (pluginBarApis[key]) {
-      pluginBarApis[key].shell = pluginShell
-      return pluginBarApis[key]
+      pluginBarApis[key].shell = pluginShell;
+      return pluginBarApis[key];
     }
 
     var api = pluginBarApiComponent.createObject(null, {
       pluginId: key,
       moduleName: String(moduleName || ""),
       shell: pluginShell,
-      _showTooltip: function(target, text) { root.showTooltip(target, text) },
-      _hideTooltip: function(target) { root.hideTooltip(target) },
-      _registerClickTarget: function(target) { root.registerPluginClickTarget(key, target) },
-      _unregisterClickTarget: function(target) { root.unregisterPluginClickTarget(key, target) },
-      _requestPopout: function(owner) { root.requestPluginPopout(key, owner) },
-      _releasePopout: function(owner) { root.releasePluginPopout(key, owner) },
-      _switchPanelFrom: function(owner, direction) { return root.switchPanelFrom(owner, direction) },
-      _targetBelongsToWindow: function(target, window) { return root.targetBelongsToWindow(target, window) },
-      _moduleWidgets: function(requestedId) {
-        return String(requestedId || "") === String(moduleName || "")
-          ? root.moduleWidgets(moduleName) : []
+      _showTooltip: function (target, text) {
+        root.showTooltip(target, text);
       },
-      _run: function(command) { root.run(command) },
-      _setCenterHoverRevealSuppressed: function(value) {
-        root.centerHoverRevealSuppressed = !!value
+      _hideTooltip: function (target) {
+        root.hideTooltip(target);
+      },
+      _registerClickTarget: function (target) {
+        root.registerPluginClickTarget(key, target);
+      },
+      _unregisterClickTarget: function (target) {
+        root.unregisterPluginClickTarget(key, target);
+      },
+      _requestPopout: function (owner) {
+        root.requestPluginPopout(key, owner);
+      },
+      _releasePopout: function (owner) {
+        root.releasePluginPopout(key, owner);
+      },
+      _switchPanelFrom: function (owner, direction) {
+        return root.switchPanelFrom(owner, direction);
+      },
+      _targetBelongsToWindow: function (target, window) {
+        return root.targetBelongsToWindow(target, window);
+      },
+      _moduleWidgets: function (requestedId) {
+        return String(requestedId || "") === String(moduleName || "") ? root.moduleWidgets(moduleName) : [];
+      },
+      _run: function (command) {
+        root.run(command);
+      },
+      _setCenterHoverRevealSuppressed: function (value) {
+        root.centerHoverRevealSuppressed = !!value;
       }
-    })
-    if (!api) return null
-    root.bindPluginBarApi(api)
+    });
+    if (!api)
+      return null;
+    root.bindPluginBarApi(api);
 
-    var next = ({})
-    for (var id in pluginBarApis) next[id] = pluginBarApis[id]
-    next[key] = api
-    pluginBarApis = next
-    return api
+    var next = ({});
+    for (var id in pluginBarApis)
+      next[id] = pluginBarApis[id];
+    next[key] = api;
+    pluginBarApis = next;
+    return api;
   }
 
   function pluginBarApiUsed(pluginId) {
     for (var i = 0; i < moduleSlots.length; i++) {
-      var slot = moduleSlots[i]
-      if (slot && slot.pluginApiId === pluginId) return true
+      var slot = moduleSlots[i];
+      if (slot && slot.pluginApiId === pluginId)
+        return true;
     }
-    return false
+    return false;
   }
 
   function releasePluginObjects(pluginId) {
-    var owned = pluginObjectOwners.slice()
+    var owned = pluginObjectOwners.slice();
     for (var i = 0; i < owned.length; i++) {
-      var record = owned[i]
-      if (!record || record.pluginId !== pluginId) continue
-      if (record.clickTarget) root.unregisterClickTarget(record.target)
-      if (record.popout && root.activePopout === record.target) root.releasePopout(record.target)
+      var record = owned[i];
+      if (!record || record.pluginId !== pluginId)
+        continue;
+      if (record.clickTarget)
+        root.unregisterClickTarget(record.target);
+      if (record.popout && root.activePopout === record.target)
+        root.releasePopout(record.target);
     }
-    pluginObjectOwners = pluginObjectOwners.filter(function(record) {
-      return record && record.pluginId !== pluginId
-    })
+    pluginObjectOwners = pluginObjectOwners.filter(function (record) {
+      return record && record.pluginId !== pluginId;
+    });
   }
 
   function prunePluginBarApis() {
-    var next = ({})
+    var next = ({});
     for (var id in pluginBarApis) {
-      var api = pluginBarApis[id]
+      var api = pluginBarApis[id];
       if (root.pluginBarApiUsed(id)) {
-        next[id] = api
-        continue
+        next[id] = api;
+        continue;
       }
-      root.releasePluginObjects(id)
-      if (api && typeof api.destroy === "function") api.destroy()
+      root.releasePluginObjects(id);
+      if (api && typeof api.destroy === "function")
+        api.destroy();
     }
-    pluginBarApis = next
+    pluginBarApis = next;
   }
 
   onActivePopoutChanged: syncAllPluginBarApiObjects()
@@ -320,47 +426,56 @@ Item {
 
   Component.onDestruction: {
     for (var id in pluginBarApis) {
-      root.releasePluginObjects(id)
+      root.releasePluginObjects(id);
       if (pluginBarApis[id] && typeof pluginBarApis[id].destroy === "function")
-        pluginBarApis[id].destroy()
+        pluginBarApis[id].destroy();
     }
-    pluginBarApis = ({})
+    pluginBarApis = ({});
   }
 
   function registerClickTarget(target) {
-    if (!target || clickTargets.indexOf(target) !== -1) return
-    var next = clickTargets.slice()
-    next.push(target)
-    clickTargets = next
+    if (!target || clickTargets.indexOf(target) !== -1)
+      return;
+    var next = clickTargets.slice();
+    next.push(target);
+    clickTargets = next;
   }
 
   function unregisterClickTarget(target) {
-    var next = clickTargets.filter(function(item) { return item !== target })
-    clickTargets = next
+    var next = clickTargets.filter(function (item) {
+      return item !== target;
+    });
+    clickTargets = next;
   }
 
   function registerModuleSlot(slot) {
-    if (!slot || moduleSlots.indexOf(slot) !== -1) return
-    var next = moduleSlots.slice()
-    next.push(slot)
-    moduleSlots = next
+    if (!slot || moduleSlots.indexOf(slot) !== -1)
+      return;
+    var next = moduleSlots.slice();
+    next.push(slot);
+    moduleSlots = next;
   }
 
   function unregisterModuleSlot(slot) {
-    var next = moduleSlots.filter(function(item) { return item !== slot })
-    moduleSlots = next
+    var next = moduleSlots.filter(function (item) {
+      return item !== slot;
+    });
+    moduleSlots = next;
   }
 
   function debugBarGeometry() {
-    var out = []
+    var out = [];
     for (var i = 0; i < moduleSlots.length; i++) {
-      var slot = moduleSlots[i]
-      if (!slot || !slot.activeItem) continue
-      var point = { x: slot.x, y: slot.y }
+      var slot = moduleSlots[i];
+      if (!slot || !slot.activeItem)
+        continue;
+      var point = {
+        x: slot.x,
+        y: slot.y
+      };
       try {
-        point = slot.mapToItem(null, 0, 0)
-      } catch (e) {
-      }
+        point = slot.mapToItem(null, 0, 0);
+      } catch (e) {}
       out.push({
         id: slot.moduleName,
         section: slot.region,
@@ -372,90 +487,101 @@ Item {
         itemVisible: slot.activeItem.visible === true,
         itemWidth: Math.round(slot.activeItem.implicitWidth || 0),
         itemHeight: Math.round(slot.activeItem.implicitHeight || 0)
-      })
+      });
     }
-    return out
+    return out;
   }
 
   function targetWindow(target) {
-    return target && target.QsWindow ? target.QsWindow.window : null
+    return target && target.QsWindow ? target.QsWindow.window : null;
   }
 
   function targetBelongsToWindow(target, window) {
-    return !!target && !!window && targetWindow(target) === window
+    return !!target && !!window && targetWindow(target) === window;
   }
 
   function slotWindow(slot) {
-    if (!slot) return null
-    return targetWindow(slot.activeItem) || targetWindow(slot)
+    if (!slot)
+      return null;
+    return targetWindow(slot.activeItem) || targetWindow(slot);
   }
 
   function sameWindow(left, right) {
-    if (!left || !right) return false
-    if (left === right) return true
-    return !!left.screen && !!right.screen && !!left.screen.name && !!right.screen.name && left.screen.name === right.screen.name
+    if (!left || !right)
+      return false;
+    if (left === right)
+      return true;
+    return !!left.screen && !!right.screen && !!left.screen.name && !!right.screen.name && left.screen.name === right.screen.name;
   }
 
   function targetTooltipHovered(target) {
-    return !!target && target.visible !== false && target.opacity !== 0 && target.tooltipHovered === true
+    return !!target && target.visible !== false && target.opacity !== 0 && target.tooltipHovered === true;
   }
 
   function clearTooltip() {
-    tooltipTimer.stop()
-    pendingTooltipTarget = null
-    pendingTooltipText = ""
-    tooltipTarget = null
-    tooltipText = ""
-    tooltipShown = false
+    tooltipTimer.stop();
+    pendingTooltipTarget = null;
+    pendingTooltipText = "";
+    tooltipTarget = null;
+    tooltipText = "";
+    tooltipShown = false;
   }
 
   function clearBarDrag() {
-    barDragSource = null
-    barDragWindow = null
-    barDragScreen = null
-    barDragImageUrl = ""
-    barDragTarget = null
-    barDragTargetGeometry = null
-    barDragAfter = false
-    barDragSceneX = 0
-    barDragSceneY = 0
-    barDragScreenX = 0
-    barDragScreenY = 0
-    barDragOffsetX = 0
-    barDragOffsetY = 0
+    barDragSource = null;
+    barDragWindow = null;
+    barDragScreen = null;
+    barDragImageUrl = "";
+    barDragTarget = null;
+    barDragTargetGeometry = null;
+    barDragAfter = false;
+    barDragSceneX = 0;
+    barDragSceneY = 0;
+    barDragScreenX = 0;
+    barDragScreenY = 0;
+    barDragOffsetX = 0;
+    barDragOffsetY = 0;
   }
 
   function windowScreenPoint(scenePoint, window) {
-    var x = scenePoint ? scenePoint.x : 0
-    var y = scenePoint ? scenePoint.y : 0
-    if (!window || !window.screen) return { x: x, y: y }
+    var x = scenePoint ? scenePoint.x : 0;
+    var y = scenePoint ? scenePoint.y : 0;
+    if (!window || !window.screen)
+      return {
+        x: x,
+        y: y
+      };
 
     if (root.position === "bottom")
-      y += Math.max(0, window.screen.height - window.height)
+      y += Math.max(0, window.screen.height - window.height);
     else if (root.position === "right")
-      x += Math.max(0, window.screen.width - window.width)
+      x += Math.max(0, window.screen.width - window.width);
 
-    return { x: x, y: y }
+    return {
+      x: x,
+      y: y
+    };
   }
 
   function barDragScreenPoint(scenePoint) {
-    return windowScreenPoint(scenePoint, barDragWindow)
+    return windowScreenPoint(scenePoint, barDragWindow);
   }
 
   function dropMarkerRect(slot, after) {
-    if (!slot) return null
+    if (!slot)
+      return null;
 
     try {
-      var slotPoint = slot.mapToItem(null, 0, 0)
-      var screenPoint = barDragScreenPoint(slotPoint)
-      var thickness = Style.spacing.xs
+      var slotPoint = slot.mapToItem(null, 0, 0);
+      var screenPoint = barDragScreenPoint(slotPoint);
+      var thickness = Style.spacing.xs;
       if (vertical) {
         return {
           x: screenPoint.x,
           y: screenPoint.y + (after ? slot.height : 0) - thickness / 2,
           width: slot.width,
           height: thickness
-        }
+        };
       }
 
       return {
@@ -463,9 +589,9 @@ Item {
         y: screenPoint.y,
         width: thickness,
         height: slot.height
-      }
+      };
     } catch (e) {
-      return null
+      return null;
     }
   }
 
@@ -473,101 +599,117 @@ Item {
   // don't bias toward left/right): whichever triangle holds the cursor names
   // the candidate edge.
   function nearestScreenEdge(point, screen) {
-    var nx = screen.width > 0 ? Util.clamp(point.x / screen.width, 0, 1) : 0.5
-    var ny = screen.height > 0 ? Util.clamp(point.y / screen.height, 0, 1) : 0.5
+    var nx = screen.width > 0 ? Util.clamp(point.x / screen.width, 0, 1) : 0.5;
+    var ny = screen.height > 0 ? Util.clamp(point.y / screen.height, 0, 1) : 0.5;
 
-    var edge = "top"
-    var best = ny
-    if (1 - ny < best) { edge = "bottom"; best = 1 - ny }
-    if (nx < best) { edge = "left"; best = nx }
-    if (1 - nx < best) { edge = "right"; best = 1 - nx }
-    return edge
+    var edge = "top";
+    var best = ny;
+    if (1 - ny < best) {
+      edge = "bottom";
+      best = 1 - ny;
+    }
+    if (nx < best) {
+      edge = "left";
+      best = nx;
+    }
+    if (1 - nx < best) {
+      edge = "right";
+      best = 1 - nx;
+    }
+    return edge;
   }
 
   function beginBarMove(window) {
-    barMoveWindow = window
-    barMoveScreen = window ? window.screen : null
-    barMoveCandidate = position
-    barMoveActive = true
+    barMoveWindow = window;
+    barMoveScreen = window ? window.screen : null;
+    barMoveCandidate = position;
+    barMoveActive = true;
   }
 
   function updateBarMove(screenPoint) {
-    if (!barMoveActive || !barMoveScreen) return
-    barMoveCandidate = nearestScreenEdge(screenPoint, barMoveScreen)
+    if (!barMoveActive || !barMoveScreen)
+      return;
+    barMoveCandidate = nearestScreenEdge(screenPoint, barMoveScreen);
   }
 
   function clearBarMove() {
-    barMoveActive = false
-    barMoveCandidate = ""
-    barMoveWindow = null
-    barMoveScreen = null
+    barMoveActive = false;
+    barMoveCandidate = "";
+    barMoveWindow = null;
+    barMoveScreen = null;
   }
 
   function finishBarMove() {
-    var edge = barMoveCandidate
+    var edge = barMoveCandidate;
     if (!barMoveActive || !edge || edge === position) {
-      clearBarMove()
-      return
+      clearBarMove();
+      return;
     }
 
-    clearBarMove()
-    setBarPosition(edge)
+    clearBarMove();
+    setBarPosition(edge);
   }
 
   function setBarPosition(value) {
-    var next = normalizePosition(value)
+    var next = normalizePosition(value);
     if (root.shell && typeof root.shell.mutateShellConfig === "function") {
-      root.shell.mutateShellConfig(function(config) {
-        if (!Util.isPlainObject(config.bar)) config.bar = {}
-        config.bar.position = next
-      })
+      root.shell.mutateShellConfig(function (config) {
+        if (!Util.isPlainObject(config.bar))
+          config.bar = {};
+        config.bar.position = next;
+      });
     } else {
-      root.position = next
+      root.position = next;
     }
   }
 
   function captureBarDragGhost(slot) {
-    var item = slot && slot.activeItem ? slot.activeItem : null
-    barDragImageUrl = ""
-    if (!item || typeof item.grabToImage !== "function") return
-
-    var grabWidth = Math.max(1, Math.ceil(item.width || item.implicitWidth || slot.width || 1))
-    var grabHeight = Math.max(1, Math.ceil(item.height || item.implicitHeight || slot.height || 1))
-    item.grabToImage(function(result) {
-      if (root.barDragSource !== slot || !result || !result.url) return
-      root.barDragImageUrl = result.url
-    }, Qt.size(grabWidth, grabHeight))
+    var item = slot && slot.activeItem ? slot.activeItem : null;
+    barDragImageUrl = "";
+    if (!item || typeof item.grabToImage !== "function")
+      return;
+    var grabWidth = Math.max(1, Math.ceil(item.width || item.implicitWidth || slot.width || 1));
+    var grabHeight = Math.max(1, Math.ceil(item.height || item.implicitHeight || slot.height || 1));
+    item.grabToImage(function (result) {
+      if (root.barDragSource !== slot || !result || !result.url)
+        return;
+      root.barDragImageUrl = result.url;
+    }, Qt.size(grabWidth, grabHeight));
   }
 
   function requestPopout(owner) {
-    if (activePopout === owner) return
+    if (activePopout === owner)
+      return;
     if (activePopout) {
-      if ("closeForPopoutSwitch" in activePopout) activePopout.closeForPopoutSwitch()
-      else if ("close" in activePopout) activePopout.close()
+      if ("closeForPopoutSwitch" in activePopout)
+        activePopout.closeForPopoutSwitch();
+      else if ("close" in activePopout)
+        activePopout.close();
     }
-    activePopout = owner
+    activePopout = owner;
   }
 
   function releasePopout(owner) {
-    if (activePopout === owner) activePopout = null
+    if (activePopout === owner)
+      activePopout = null;
   }
 
   readonly property bool vertical: position === "left" || position === "right"
   readonly property int barSize: vertical ? Style.bar.sizeVertical : Style.bar.sizeHorizontal
 
   function normalizePosition(value) {
-    return BarModel.normalizePosition(value)
+    return BarModel.normalizePosition(value);
   }
 
   // Apply tray-pinning on top of the shared layout normalization so the
   // bar host and scriptable config helpers can't drift on entry shape.
   function normalizeLayout(layout) {
-    var normalized = Util.normalizeLayout(Util.isPlainObject(layout) ? layout : fallbackBarConfig.layout)
+    var normalized = Util.normalizeLayout(Util.isPlainObject(layout) ? layout : fallbackBarConfig.layout);
     return {
-      left:   pinTrayToInner(normalized.left,   "left"),
+      left: pinTrayToInner(normalized.left, "left"),
       center: pinTrayToInner(normalized.center, "center"),
-      right:  pinTrayToInner(normalized.right,  "right")
-    }
+      right: pinTrayToInner(normalized.right, "right")
+    };
   }
 
   // The tray drawer reveals inward (away from the bar edge). Place it at the
@@ -575,78 +717,78 @@ Item {
   // sections. The drawer's reserved space then sits next to the bar center,
   // not stranded mid-section.
   function pinTrayToInner(entries, section) {
-    return BarModel.pinTrayToInner(entries, section)
+    return BarModel.pinTrayToInner(entries, section);
   }
 
   function applyBarConfig() {
-    var config = Util.isPlainObject(barConfig) ? barConfig : fallbackBarConfig
+    var config = Util.isPlainObject(barConfig) ? barConfig : fallbackBarConfig;
 
-    position = normalizePosition(config.position)
-    setRequestedTransparency(config.transparent === true)
-    centerAnchor = Util.canonicalWidgetId(config.centerAnchor || "")
+    position = normalizePosition(config.position);
+    setRequestedTransparency(config.transparent === true);
+    centerAnchor = Util.canonicalWidgetId(config.centerAnchor || "");
 
     // layoutEntries feeds plain JS arrays to the module Repeaters, and QML
     // cannot diff those: reassigning layoutConfig rebuilds every widget on
     // every monitor. When a shell.json write only changed inline widget
     // settings, patch the live layout and running widgets in place instead.
-    var next = normalizeLayout(config.layout)
-    var delta = BarModel.inlineSettingsDelta(layoutConfig, next)
+    var next = normalizeLayout(config.layout);
+    var delta = BarModel.inlineSettingsDelta(layoutConfig, next);
     if (delta) {
-      applySettingsDelta(delta)
-      return
+      applySettingsDelta(delta);
+      return;
     }
-    layoutConfig = next
-    barConfigSerial++
+    layoutConfig = next;
+    barConfigSerial++;
   }
 
   function applySettingsDelta(delta) {
     for (var i = 0; i < delta.length; i++) {
-      var change = delta[i]
-      layoutConfig[change.region][change.index] = change.entry
-      var settings = entrySettings(change.entry)
+      var change = delta[i];
+      layoutConfig[change.region][change.index] = change.entry;
+      var settings = entrySettings(change.entry);
       for (var s = 0; s < moduleSlots.length; s++) {
-        var slot = moduleSlots[s]
-        if (!slot || slot.region !== change.region || slot.moduleName !== entryId(change.entry)) continue
-        var item = slot.activeItem
-        if (item && "settings" in item) item.settings = settings
+        var slot = moduleSlots[s];
+        if (!slot || slot.region !== change.region || slot.moduleName !== entryId(change.entry))
+          continue;
+        var item = slot.activeItem;
+        if (item && "settings" in item)
+          item.settings = settings;
       }
     }
   }
 
-    onBarConfigChanged: applyBarConfig()
-
-    onBarHoveredChanged: {
-        if (!root.barHovered) {
-            hideTimer.start()
-        }
-    }
+  onBarConfigChanged: applyBarConfig()
 
   function layoutEntries(region) {
-    var serial = barConfigSerial
-    var entries = layoutConfig ? layoutConfig[region] : null
-    return Array.isArray(entries) ? entries : []
+    var serial = barConfigSerial;
+    var entries = layoutConfig ? layoutConfig[region] : null;
+    return Array.isArray(entries) ? entries : [];
   }
 
   // Tab order for the panels in one bar region. Scoped to a single bar surface
   // so tabbing walks the bar the open panel belongs to instead of hopping the
   // panel to another monitor's copy of the same widget.
   function panelNavigationSlots(region, window) {
-    var entries = layoutEntries(region)
-    var slots = []
+    var entries = layoutEntries(region);
+    var slots = [];
     for (var i = 0; i < entries.length; i++) {
-      var id = entryId(entries[i])
+      var id = entryId(entries[i]);
       for (var j = 0; j < moduleSlots.length; j++) {
-        var slot = moduleSlots[j]
-        if (!slot || slot.region !== region || slot.moduleName !== id) continue
-        if (window && !sameWindow(slotWindow(slot), window)) continue
-        var item = slot.activeItem
-        if (!item || item.visible !== true || slot.visible !== true || slot.width <= 0 || slot.height <= 0) continue
-        if (typeof item.open !== "function" || typeof item.close !== "function" || item.opened === undefined) continue
-        slots.push(slot)
-        break
+        var slot = moduleSlots[j];
+        if (!slot || slot.region !== region || slot.moduleName !== id)
+          continue;
+        if (window && !sameWindow(slotWindow(slot), window))
+          continue;
+        var item = slot.activeItem;
+        if (!item || item.visible !== true || slot.visible !== true || slot.width <= 0 || slot.height <= 0)
+          continue;
+        if (typeof item.open !== "function" || typeof item.close !== "function" || item.opened === undefined)
+          continue;
+        slots.push(slot);
+        break;
       }
     }
-    return slots
+    return slots;
   }
 
   // The Nth panel in a bar region, counted the way the bar reads: layout order,
@@ -659,69 +801,76 @@ Item {
   // one layout, and summoning the id routes through pickPanelSlot, which opens
   // the focused monitor's copy whichever surface was counted.
   function panelWidgetIdAt(region, index) {
-    var slots = panelNavigationSlots(String(region || ""), null)
-    var slot = slots[Math.round(Number(index)) - 1]
-    return slot ? String(slot.moduleName || "") : ""
+    var slots = panelNavigationSlots(String(region || ""), null);
+    var slot = slots[Math.round(Number(index)) - 1];
+    return slot ? String(slot.moduleName || "") : "";
   }
 
   function switchPanelFrom(owner, direction) {
-    if (!owner) return false
+    if (!owner)
+      return false;
 
-    var currentSlot = null
+    var currentSlot = null;
     for (var i = 0; i < moduleSlots.length; i++) {
-      var slot = moduleSlots[i]
+      var slot = moduleSlots[i];
       if (slot && slot.activeItem === owner) {
-        currentSlot = slot
-        break
+        currentSlot = slot;
+        break;
       }
     }
-    if (!currentSlot) return false
+    if (!currentSlot)
+      return false;
 
-    var slots = panelNavigationSlots(currentSlot.region, slotWindow(currentSlot))
-    if (slots.length < 2) return false
+    var slots = panelNavigationSlots(currentSlot.region, slotWindow(currentSlot));
+    if (slots.length < 2)
+      return false;
 
-    var currentIndex = -1
+    var currentIndex = -1;
     for (var j = 0; j < slots.length; j++) {
       if (slots[j] === currentSlot) {
-        currentIndex = j
-        break
+        currentIndex = j;
+        break;
       }
     }
-    if (currentIndex < 0) return false
+    if (currentIndex < 0)
+      return false;
 
-    var step = direction < 0 ? -1 : 1
-    var nextSlot = slots[(currentIndex + step + slots.length) % slots.length]
-    if (!nextSlot || !nextSlot.activeItem || nextSlot.activeItem === owner) return false
+    var step = direction < 0 ? -1 : 1;
+    var nextSlot = slots[(currentIndex + step + slots.length) % slots.length];
+    if (!nextSlot || !nextSlot.activeItem || nextSlot.activeItem === owner)
+      return false;
 
-    nextSlot.activeItem.open()
-    return true
+    nextSlot.activeItem.open();
+    return true;
   }
 
   // Every live instance of a widget id. A bar surface is built per monitor, so
   // a widget that appears once in the layout is still live once per screen.
   function moduleWidgets(pluginId) {
-    var id = String(pluginId || "")
-    var items = []
-    if (!id) return items
+    var id = String(pluginId || "");
+    var items = [];
+    if (!id)
+      return items;
     for (var i = 0; i < moduleSlots.length; i++) {
-      var slot = moduleSlots[i]
-      if (!slot || !slot.activeItem || slot.moduleName !== id) continue
-      items.push(slot.activeItem)
+      var slot = moduleSlots[i];
+      if (!slot || !slot.activeItem || slot.moduleName !== id)
+        continue;
+      items.push(slot.activeItem);
     }
-    return items
+    return items;
   }
 
   function slotScreenName(slot) {
-    var window = slotWindow(slot)
-    return window && window.screen ? String(window.screen.name || "") : ""
+    var window = slotWindow(slot);
+    return window && window.screen ? String(window.screen.name || "") : "";
   }
 
   // The output Hyprland has focused, which is where a keyboard-summoned panel
   // belongs. Empty until Hyprland reports one, which leaves panel routing on
   // its per-monitor fallback rather than guessing at an output.
   function focusedScreenName() {
-    var monitor = Hyprland.focusedMonitor
-    return monitor ? String(monitor.name || "") : ""
+    var monitor = Hyprland.focusedMonitor;
+    return monitor ? String(monitor.name || "") : "";
   }
 
   // Resolve the live bar-widget instance for a plugin id (e.g. "omarchy.bluetooth").
@@ -730,85 +879,95 @@ Item {
   // panel hotkeys route through the bar instead of a per-target IPC handler
   // that only reaches whichever per-monitor instance claimed the target.
   function findPanelWidget(pluginId) {
-    var id = String(pluginId || "")
-    if (!id) return null
-    var candidates = []
+    var id = String(pluginId || "");
+    if (!id)
+      return null;
+    var candidates = [];
     for (var i = 0; i < moduleSlots.length; i++) {
-      var slot = moduleSlots[i]
-      if (!slot || !slot.activeItem) continue
-      if (slot.moduleName !== id) continue
-      var item = slot.activeItem
-      if (typeof item.open !== "function" || typeof item.close !== "function" || item.opened === undefined) continue
-      candidates.push({ slot: slot, screenName: slotScreenName(slot), opened: item.opened === true })
+      var slot = moduleSlots[i];
+      if (!slot || !slot.activeItem)
+        continue;
+      if (slot.moduleName !== id)
+        continue;
+      var item = slot.activeItem;
+      if (typeof item.open !== "function" || typeof item.close !== "function" || item.opened === undefined)
+        continue;
+      candidates.push({
+        slot: slot,
+        screenName: slotScreenName(slot),
+        opened: item.opened === true
+      });
     }
     // One copy per monitor, plus a zero-size placeholder for anchored center
     // modules. See BarModel.pickPanelSlot for which one a hotkey acts on.
-    var chosen = BarModel.pickPanelSlot(candidates, focusedScreenName())
-    return chosen ? chosen.activeItem : null
+    var chosen = BarModel.pickPanelSlot(candidates, focusedScreenName());
+    return chosen ? chosen.activeItem : null;
   }
 
   function summonBarWidget(pluginId) {
-    var item = findPanelWidget(pluginId)
-    if (!item || typeof item.open !== "function") return false
-    item.open()
-    return true
+    var item = findPanelWidget(pluginId);
+    if (!item || typeof item.open !== "function")
+      return false;
+    item.open();
+    return true;
   }
 
   function hideBarWidget(pluginId) {
-    var item = findPanelWidget(pluginId)
-    if (!item || typeof item.close !== "function") return false
-    item.close()
-    return true
+    var item = findPanelWidget(pluginId);
+    if (!item || typeof item.close !== "function")
+      return false;
+    item.close();
+    return true;
   }
 
   function isBarWidgetOpen(pluginId) {
-    var item = findPanelWidget(pluginId)
-    return !!item && item.opened === true
+    var item = findPanelWidget(pluginId);
+    return !!item && item.opened === true;
   }
 
   function entrySettings(entry) {
-    return BarModel.entrySettings(entry)
+    return BarModel.entrySettings(entry);
   }
 
   function entryId(entry) {
-    return BarModel.entryId(entry)
+    return BarModel.entryId(entry);
   }
 
   function moduleString(entry, key, fallback) {
-    return BarModel.moduleString(entry, key, fallback)
+    return BarModel.moduleString(entry, key, fallback);
   }
 
   function entryIndex(entries, name) {
-    return BarModel.entryIndex(entries, name)
+    return BarModel.entryIndex(entries, name);
   }
 
   function entriesBefore(entries, name) {
-    return BarModel.entriesBefore(entries, name)
+    return BarModel.entriesBefore(entries, name);
   }
 
   function entriesAfter(entries, name) {
-    return BarModel.entriesAfter(entries, name)
+    return BarModel.entriesAfter(entries, name);
   }
 
   function canonicalWidgetId(name) {
-    return Util.canonicalWidgetId(name)
+    return Util.canonicalWidgetId(name);
   }
 
   function expandPath(path) {
-    return BarModel.expandPath(path, home)
+    return BarModel.expandPath(path, home);
   }
 
   function customModuleSafeName(name) {
-    return BarModel.customModuleSafeName(name)
+    return BarModel.customModuleSafeName(name);
   }
 
   function customModuleType(entry) {
-    return BarModel.customModuleType(entry)
+    return BarModel.customModuleType(entry);
   }
 
   function customModuleSource(entry) {
-    var source = BarModel.customModulePath(entry, home, omarchyConfigDir)
-    return source ? Util.fileUrl(source) : ""
+    var source = BarModel.customModulePath(entry, home, omarchyConfigDir);
+    return source ? Util.fileUrl(source) : "";
   }
 
   Component.onCompleted: applyBarConfig()
@@ -817,22 +976,31 @@ Item {
   // under a stationary pointer. Collapsing on that un-hover would move it back
   // out and re-open the peek, so hold until the pointer leaves the bar.
   function setCenterSectionHovered(hovered) {
-    centerSectionHovered = hovered
+    centerSectionHovered = hovered;
     if (hovered) {
-      centerSectionRevealTimer.stop()
-      centerSectionRevealHeld = true
+      centerSectionRevealTimer.stop();
+      centerSectionRevealHeld = true;
     } else {
-      centerSectionRevealTimer.restart()
+      centerSectionRevealTimer.restart();
     }
   }
 
   function setBarHovered(hovered) {
-    barHoverCount = Math.max(0, barHoverCount + (hovered ? 1 : -1))
-    if (barHoverCount === 0) centerSectionRevealTimer.restart()
+    barHoverCount = Math.max(0, barHoverCount + (hovered ? 1 : -1));
+    if (barHoverCount === 0)
+      centerSectionRevealTimer.restart();
+  }
+
+  // Entering the edge hotspot reveals the parked bar. The hide timer is
+  // suspended by the edgeHovered binding, so no explicit stop is needed.
+  function setEdgeHovered(hovered) {
+    edgeHoverCount = Math.max(0, edgeHoverCount + (hovered ? 1 : -1));
+    if (edgeHoverCount > 0)
+      root.barHidden = false;
   }
 
   function setCenterHoverRevealSuppressed(value) {
-    centerHoverRevealSuppressed = !!value
+    centerHoverRevealSuppressed = !!value;
   }
 
   Timer {
@@ -841,101 +1009,118 @@ Item {
     // Collapse only. Opening the peek is the center section's own gesture, done
     // in setCenterSectionHovered, so a timer left pending by a pointer that dipped
     // off the bar and came back cannot reveal indicators it never pointed at.
-    onTriggered: if (!root.centerSectionHovered && !root.barHovered) root.centerSectionRevealHeld = false
+    onTriggered: if (!root.centerSectionHovered && !root.barHovered)
+      root.centerSectionRevealHeld = false
   }
 
   function run(command) {
-    if (!command) return
-
-    Util.execDetached(command)
+    if (!command)
+      return;
+    Util.execDetached(command);
   }
 
   function toggleTransparency() {
-    var nextTransparent = !(root.requestedTransparent === true)
+    var nextTransparent = !(root.requestedTransparent === true);
     if (root.shell && typeof root.shell.mutateShellConfig === "function") {
-      root.shell.mutateShellConfig(function(config) {
-        if (!Util.isPlainObject(config.bar)) config.bar = {}
-        config.bar.transparent = nextTransparent
-      })
+      root.shell.mutateShellConfig(function (config) {
+        if (!Util.isPlainObject(config.bar))
+          config.bar = {};
+        config.bar.transparent = nextTransparent;
+      });
     } else {
-      root.setRequestedTransparency(nextTransparent)
+      root.setRequestedTransparency(nextTransparent);
     }
   }
 
   function rawLayoutSection(config, region) {
-    if (!Util.isPlainObject(config.bar)) config.bar = {}
-    if (!Util.isPlainObject(config.bar.layout)) config.bar.layout = {}
-    if (!Array.isArray(config.bar.layout[region])) config.bar.layout[region] = []
+    if (!Util.isPlainObject(config.bar))
+      config.bar = {};
+    if (!Util.isPlainObject(config.bar.layout))
+      config.bar.layout = {};
+    if (!Array.isArray(config.bar.layout[region]))
+      config.bar.layout[region] = [];
 
-    return config.bar.layout[region]
+    return config.bar.layout[region];
   }
 
   function rawEntryIndex(entries, name) {
     for (var i = 0; i < entries.length; i++) {
-      if (root.entryId(entries[i]) === name) return i
+      if (root.entryId(entries[i]) === name)
+        return i;
     }
 
-    return -1
+    return -1;
   }
 
   function moveModuleInConfig(config, fromRegion, fromName, toRegion, beforeName) {
-    var fromEntries = rawLayoutSection(config, fromRegion)
-    var toEntries = rawLayoutSection(config, toRegion)
-    var fromIndex = rawEntryIndex(fromEntries, fromName)
-    if (fromIndex < 0) return false
+    var fromEntries = rawLayoutSection(config, fromRegion);
+    var toEntries = rawLayoutSection(config, toRegion);
+    var fromIndex = rawEntryIndex(fromEntries, fromName);
+    if (fromIndex < 0)
+      return false;
 
-    var toIndex = beforeName ? rawEntryIndex(toEntries, beforeName) : toEntries.length
-    if (toIndex < 0) toIndex = toEntries.length
+    var toIndex = beforeName ? rawEntryIndex(toEntries, beforeName) : toEntries.length;
+    if (toIndex < 0)
+      toIndex = toEntries.length;
 
-    if (fromRegion === toRegion && fromIndex === toIndex) return false
+    if (fromRegion === toRegion && fromIndex === toIndex)
+      return false;
 
-    var movedEntry = fromEntries[fromIndex]
-    fromEntries.splice(fromIndex, 1)
+    var movedEntry = fromEntries[fromIndex];
+    fromEntries.splice(fromIndex, 1);
 
-    if (fromRegion === toRegion && fromIndex < toIndex) toIndex -= 1
-    if (toIndex < 0) toIndex = 0
-    if (toIndex > toEntries.length) toIndex = toEntries.length
+    if (fromRegion === toRegion && fromIndex < toIndex)
+      toIndex -= 1;
+    if (toIndex < 0)
+      toIndex = 0;
+    if (toIndex > toEntries.length)
+      toIndex = toEntries.length;
     if (fromRegion === toRegion && fromIndex === toIndex) {
-      fromEntries.splice(fromIndex, 0, movedEntry)
-      return false
+      fromEntries.splice(fromIndex, 0, movedEntry);
+      return false;
     }
 
-    toEntries.splice(toIndex, 0, movedEntry)
-    return true
+    toEntries.splice(toIndex, 0, movedEntry);
+    return true;
   }
 
   function dropBarModule(source, toRegion, beforeName) {
-    if (!source || !source.region || !source.moduleName || !toRegion) return false
-    if (source.region === toRegion && source.moduleName === beforeName) return false
-    if (!root.shell || typeof root.shell.mutateShellConfig !== "function") return false
+    if (!source || !source.region || !source.moduleName || !toRegion)
+      return false;
+    if (source.region === toRegion && source.moduleName === beforeName)
+      return false;
+    if (!root.shell || typeof root.shell.mutateShellConfig !== "function")
+      return false;
 
-    var changed = false
-    root.shell.mutateShellConfig(function(config) {
-      changed = moveModuleInConfig(config, source.region, source.moduleName, toRegion, beforeName)
-    })
-    return changed
+    var changed = false;
+    root.shell.mutateShellConfig(function (config) {
+      changed = moveModuleInConfig(config, source.region, source.moduleName, toRegion, beforeName);
+    });
+    return changed;
   }
 
   function moduleDropAtScene(scenePoint, sourceSlot) {
-    var sourceWindow = root.slotWindow(sourceSlot) || root.barDragWindow
+    var sourceWindow = root.slotWindow(sourceSlot) || root.barDragWindow;
     if (sourceWindow && sourceWindow.contentItem) {
-      var barPoint = sourceWindow.contentItem.mapFromItem(null, scenePoint.x, scenePoint.y)
-      if (barPoint.x < 0 || barPoint.x > sourceWindow.contentItem.width ||
-          barPoint.y < 0 || barPoint.y > sourceWindow.contentItem.height)
-        return null
+      var barPoint = sourceWindow.contentItem.mapFromItem(null, scenePoint.x, scenePoint.y);
+      if (barPoint.x < 0 || barPoint.x > sourceWindow.contentItem.width || barPoint.y < 0 || barPoint.y > sourceWindow.contentItem.height)
+        return null;
     }
 
-    var candidates = []
+    var candidates = [];
     for (var i = 0; i < moduleSlots.length; i++) {
-      var slot = moduleSlots[i]
-      if (!slot || slot === sourceSlot || !slot.visible || slot.width <= 0 || slot.height <= 0) continue
-      if (sourceWindow && !root.sameWindow(root.slotWindow(slot), sourceWindow)) continue
-
-      var slotPoint = { x: slot.x, y: slot.y }
+      var slot = moduleSlots[i];
+      if (!slot || slot === sourceSlot || !slot.visible || slot.width <= 0 || slot.height <= 0)
+        continue;
+      if (sourceWindow && !root.sameWindow(root.slotWindow(slot), sourceWindow))
+        continue;
+      var slotPoint = {
+        x: slot.x,
+        y: slot.y
+      };
       try {
-        slotPoint = slot.mapToItem(null, 0, 0)
-      } catch (e) {
-      }
+        slotPoint = slot.mapToItem(null, 0, 0);
+      } catch (e) {}
 
       candidates.push({
         slot: slot,
@@ -943,137 +1128,135 @@ Item {
         y: slotPoint.y,
         width: slot.width,
         height: slot.height
-      })
+      });
     }
 
-    return BarModel.nearestDropTarget(candidates, scenePoint, root.vertical)
+    return BarModel.nearestDropTarget(candidates, scenePoint, root.vertical);
   }
 
   function visibleModuleSlot(region, name, sourceSlot) {
-    var sourceWindow = root.slotWindow(sourceSlot) || root.barDragWindow
+    var sourceWindow = root.slotWindow(sourceSlot) || root.barDragWindow;
     for (var i = 0; i < moduleSlots.length; i++) {
-      var slot = moduleSlots[i]
-      if (!slot || slot === sourceSlot || slot.region !== region || slot.moduleName !== name ||
-          !slot.visible || slot.width <= 0 || slot.height <= 0) continue
-      if (sourceWindow && !root.sameWindow(root.slotWindow(slot), sourceWindow)) continue
-      return slot
+      var slot = moduleSlots[i];
+      if (!slot || slot === sourceSlot || slot.region !== region || slot.moduleName !== name || !slot.visible || slot.width <= 0 || slot.height <= 0)
+        continue;
+      if (sourceWindow && !root.sameWindow(root.slotWindow(slot), sourceWindow))
+        continue;
+      return slot;
     }
 
-    return null
+    return null;
   }
 
   function nextVisibleModuleName(region, afterName, sourceSlot) {
-    var entries = layoutEntries(region)
-    var found = false
+    var entries = layoutEntries(region);
+    var found = false;
     for (var i = 0; i < entries.length; i++) {
-      var name = entryId(entries[i])
+      var name = entryId(entries[i]);
       if (!found) {
-        found = name === afterName
-        continue
+        found = name === afterName;
+        continue;
       }
 
-      if (visibleModuleSlot(region, name, sourceSlot)) return name
+      if (visibleModuleSlot(region, name, sourceSlot))
+        return name;
     }
 
-    return ""
+    return "";
   }
 
   function dropBarModuleAtTarget(sourceSlot, targetSlot, afterTarget) {
-    if (!sourceSlot || !targetSlot) return false
+    if (!sourceSlot || !targetSlot)
+      return false;
 
-    var beforeName = afterTarget ? nextVisibleModuleName(targetSlot.region, targetSlot.moduleName, sourceSlot) : targetSlot.moduleName
-    return dropBarModule(sourceSlot, targetSlot.region, beforeName)
+    var beforeName = afterTarget ? nextVisibleModuleName(targetSlot.region, targetSlot.moduleName, sourceSlot) : targetSlot.moduleName;
+    return dropBarModule(sourceSlot, targetSlot.region, beforeName);
   }
 
   function moduleTargetClickable(target) {
-    return target
-      && target.visible !== false
-      && target.opacity !== 0
-      && target.interactive !== false
-      && target.pressable !== false
-      && target.concealed !== true
-      && typeof target.triggerPress === "function"
+    return target && target.visible !== false && target.opacity !== 0 && target.interactive !== false && target.pressable !== false && target.concealed !== true && typeof target.triggerPress === "function";
   }
 
   function moduleClickTargetAt(slot, localX, localY) {
     for (var i = clickTargets.length - 1; i >= 0; i--) {
-      var target = clickTargets[i]
-      if (!moduleTargetClickable(target)) continue
-
-      var targetPoint = { x: localX, y: localY }
+      var target = clickTargets[i];
+      if (!moduleTargetClickable(target))
+        continue;
+      var targetPoint = {
+        x: localX,
+        y: localY
+      };
       try {
-        targetPoint = slot.mapToItem(target, localX, localY)
+        targetPoint = slot.mapToItem(target, localX, localY);
       } catch (e) {
-        continue
+        continue;
       }
 
-      if (targetPoint.x >= 0 && targetPoint.x <= target.width &&
-          targetPoint.y >= 0 && targetPoint.y <= target.height) {
-        return target
+      if (targetPoint.x >= 0 && targetPoint.x <= target.width && targetPoint.y >= 0 && targetPoint.y <= target.height) {
+        return target;
       }
     }
 
-    if (moduleTargetClickable(slot.activeItem)) return slot.activeItem
-    return null
+    if (moduleTargetClickable(slot.activeItem))
+      return slot.activeItem;
+    return null;
   }
 
   function pressModuleClickTarget(slot, button, localX, localY) {
-    var target = moduleClickTargetAt(slot, localX, localY)
-    if (!target) return false
+    var target = moduleClickTargetAt(slot, localX, localY);
+    if (!target)
+      return false;
 
-    target.triggerPress(button)
-    return true
+    target.triggerPress(button);
+    return true;
   }
 
   function colorHex(colorValue) {
-    var c = colorValue
-    if (typeof c === "string") c = Qt.color(c)
+    var c = colorValue;
+    if (typeof c === "string")
+      c = Qt.color(c);
     function hexChannel(value) {
-      var s = Math.round(Util.clamp(value, 0, 1) * 255).toString(16)
-      return s.length < 2 ? "0" + s : s
+      var s = Math.round(Util.clamp(value, 0, 1) * 255).toString(16);
+      return s.length < 2 ? "0" + s : s;
     }
-    return "#" + hexChannel(c.r) + hexChannel(c.g) + hexChannel(c.b)
+    return "#" + hexChannel(c.r) + hexChannel(c.g) + hexChannel(c.b);
   }
 
   function setRequestedTransparency(value) {
-    var nextTransparent = value === true
-    requestedTransparent = nextTransparent
+    var nextTransparent = value === true;
+    requestedTransparent = nextTransparent;
     if (!nextTransparent) {
-      foregroundAnimationEnabled = false
-      useTransparentForeground = false
-      transparent = false
-      transparentForeground = themeForeground
-      restoreForegroundAnimation()
-      return
+      foregroundAnimationEnabled = false;
+      useTransparentForeground = false;
+      transparent = false;
+      transparentForeground = themeForeground;
+      restoreForegroundAnimation();
+      return;
     }
-    scheduleTransparentForegroundRefresh()
+    scheduleTransparentForegroundRefresh();
   }
 
   function restoreForegroundAnimation() {
-    Qt.callLater(function() {
-      Qt.callLater(function() { root.foregroundAnimationEnabled = true })
-    })
+    Qt.callLater(function () {
+      Qt.callLater(function () {
+        root.foregroundAnimationEnabled = true;
+      });
+    });
   }
 
   function scheduleTransparentForegroundRefresh() {
     if (!requestedTransparent) {
-      transparentForeground = themeForeground
-      return
+      transparentForeground = themeForeground;
+      return;
     }
-    transparentForegroundTimer.restart()
+    transparentForegroundTimer.restart();
   }
 
   function refreshTransparentForeground() {
-    if (!requestedTransparent || transparentForegroundProc.running) return
-
-    transparentForegroundProc.command = [
-      "omarchy-bar-text-color",
-      root.position,
-      String(root.barSize),
-      colorHex(root.themeForeground),
-      colorHex(root.themeContrastForeground)
-    ]
-    transparentForegroundProc.running = true
+    if (!requestedTransparent || transparentForegroundProc.running)
+      return;
+    transparentForegroundProc.command = ["omarchy-bar-text-color", root.position, String(root.barSize), colorHex(root.themeForeground), colorHex(root.themeContrastForeground)];
+    transparentForegroundProc.running = true;
   }
 
   onRequestedTransparentChanged: scheduleTransparentForegroundRefresh()
@@ -1091,17 +1274,17 @@ Item {
   Process {
     id: transparentForegroundProc
     stdout: SplitParser {
-      onRead: function(line) {
-        var value = String(line || "").trim()
-        if (!/^#[0-9A-Fa-f]{6}$/.test(value)) return
-
-        root.foregroundAnimationEnabled = false
-        root.transparentForeground = value
+      onRead: function (line) {
+        var value = String(line || "").trim();
+        if (!/^#[0-9A-Fa-f]{6}$/.test(value))
+          return;
+        root.foregroundAnimationEnabled = false;
+        root.transparentForeground = value;
         if (root.requestedTransparent) {
-          root.useTransparentForeground = true
-          root.transparent = true
+          root.useTransparentForeground = true;
+          root.transparent = true;
         }
-        root.restoreForegroundAnimation()
+        root.restoreForegroundAnimation();
       }
     }
   }
@@ -1115,49 +1298,52 @@ Item {
 
   function runProcess(process) {
     if (!process.running)
-      process.running = true
+      process.running = true;
   }
 
   function showTooltip(target, text) {
-    clearTooltip()
+    clearTooltip();
 
     if (!targetTooltipHovered(target) || !text) {
-      tooltipRequest += 1
-      return
+      tooltipRequest += 1;
+      return;
     }
 
-    var request = tooltipRequest + 1
-    tooltipRequest = request
-    pendingTooltipTarget = target
-    pendingTooltipText = text
+    var request = tooltipRequest + 1;
+    tooltipRequest = request;
+    pendingTooltipTarget = target;
+    pendingTooltipText = text;
 
-    Qt.callLater(function() {
-      if (request !== tooltipRequest) return
+    Qt.callLater(function () {
+      if (request !== tooltipRequest)
+        return;
       if (!targetTooltipHovered(pendingTooltipTarget)) {
-        clearTooltip()
-        return
+        clearTooltip();
+        return;
       }
-      tooltipTarget = pendingTooltipTarget
-      tooltipText = pendingTooltipText
-      pendingTooltipTarget = null
-      pendingTooltipText = ""
-      tooltipTimer.restart()
-    })
+      tooltipTarget = pendingTooltipTarget;
+      tooltipText = pendingTooltipText;
+      pendingTooltipTarget = null;
+      pendingTooltipText = "";
+      tooltipTimer.restart();
+    });
   }
 
   function hideTooltip(target) {
-    if (tooltipTarget !== target && pendingTooltipTarget !== target) return
-
-    tooltipRequest += 1
-    clearTooltip()
+    if (tooltipTarget !== target && pendingTooltipTarget !== target)
+      return;
+    tooltipRequest += 1;
+    clearTooltip();
   }
 
   Timer {
     id: tooltipTimer
     interval: 400
     onTriggered: {
-      if (root.targetTooltipHovered(root.tooltipTarget)) root.tooltipShown = true
-      else root.clearTooltip()
+      if (root.targetTooltipHovered(root.tooltipTarget))
+        root.tooltipShown = true;
+      else
+        root.clearTooltip();
     }
   }
 
@@ -1165,7 +1351,8 @@ Item {
     interval: 100
     running: root.tooltipShown
     repeat: true
-    onTriggered: if (!root.targetTooltipHovered(root.tooltipTarget)) root.hideTooltip(root.tooltipTarget)
+    onTriggered: if (!root.targetTooltipHovered(root.tooltipTarget))
+      root.hideTooltip(root.tooltipTarget)
   }
 
   // Presence of the `bar-off` flag = bar hidden. Watching the parent toggles
@@ -1175,7 +1362,11 @@ Item {
     id: barHiddenProbe
     running: true
     command: ["bash", "-c", "[[ -f $HOME/.local/state/omarchy/toggles/bar-off ]] && echo yes || echo no"]
-    stdout: SplitParser { onRead: function(line) { root.barHidden = String(line).trim() === "yes" } }
+    stdout: SplitParser {
+      onRead: function (line) {
+        root.barHidden = String(line).trim() === "yes";
+      }
+    }
   }
   FileView {
     path: root.home + "/.local/state/omarchy/toggles"
@@ -1195,7 +1386,7 @@ Item {
     // directory watch after the flag flipped, so its answer is current, and
     // killing it here can swallow the result entirely.
     function syncHidden(): void {
-      barHiddenProbe.running = true
+      barHiddenProbe.running = true;
     }
   }
 
@@ -1235,9 +1426,9 @@ Item {
   //       ghostScreen: modelData
   //     }
   //   }
-    // }
+  // }
 
-      // Variants {
+  // Variants {
   //   model: Quickshell.screens
 
   //   delegate: Component {
@@ -1248,8 +1439,8 @@ Item {
   //       ghostScreen: modelData
   //     }
   //   }
-    // }
-    
+  // }
+
   Variants {
     model: Quickshell.screens
 
@@ -1260,41 +1451,51 @@ Item {
         screen: modelData
       }
     }
+  }
+
+  Timer {
+    id: hideTimer
+    // Auto-hide is a pure condition: the bar stays out while the pointer is on
+    // the bar, on the edge hotspot, or while a popout is open, and parks itself
+    // 800ms after all three go away. Binding `running` (rather than starting and
+    // stopping it by hand) also cancels a pending hide the moment the pointer
+    // returns, so a quick re-entry can't race the timer.
+    interval: 800
+    running: !root.barHidden && !root.barHovered && !root.edgeHovered && !root.popoutOpen
+    onTriggered: {
+      root.barHidden = true;
     }
+  }
 
+  component HotspotPanel: PanelWindow {
+    id: hotspotWindow
 
-    Timer {
-        id: hideTimer
-        interval: 800
-        running:true
-        onTriggered: {
-            root.barHidden = true
-        }
+    // Thin strip on the bar's anchored edge that catches the pointer while the
+    // bar is parked, so reaching that edge reveals it. A non-blocking
+    // HoverHandler keeps the strip from swallowing clicks on the bar's edge.
+    anchors {
+      top: root.position === "top" || root.vertical
+      bottom: root.position === "bottom" || root.vertical
+      left: root.position === "left" || !root.vertical
+      right: root.position === "right" || !root.vertical
     }
-    
+    implicitWidth: root.vertical ? 3 : 0
+    implicitHeight: root.vertical ? 0 : 3
+    color: "#00000000"
+    exclusiveZone: 0
+    WlrLayershell.namespace: "omarchy-bar-autohide-trigger"
+    WlrLayershell.layer: WlrLayer.Overlay
+    WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
-    component HotspotPanel: PanelWindow {
-        id: hotspotWindow
-        anchors {
-            top: true
-            right: true
-            left: true
-        }
-        implicitHeight: 3
-        color: "#00000000"
-        exclusiveZone: 0
-
-        MouseArea {
-            anchors.fill: parent
-            hoverEnabled: true
-            focusPolicy: Qt.NoFocus
-            onEntered: {
-                root.barHidden = false
-                hideTimer.stop()
-            }
-        }
+    HoverHandler {
+      onHoveredChanged: root.setEdgeHovered(hovered)
+      // Unplugging a monitor destroys its hotspot without a leave event, which
+      // would strand the count and hold the bar revealed for good.
+      Component.onDestruction: if (hovered)
+        root.setEdgeHovered(false)
     }
-    
+  }
+
   component BarPanel: PanelWindow {
     id: barWindow
 
@@ -1327,7 +1528,7 @@ Item {
 
     implicitWidth: root.vertical ? root.barSize : 0
     implicitHeight: root.vertical ? 0 : root.barSize
-    color: root.transparent ? "transparent" : root.background
+    color: root.transparent ? root.transparentBackground : root.background
     surfaceFormat.opaque: false
     WlrLayershell.namespace: "omarchy-bar"
     WlrLayershell.layer: WlrLayer.Top
@@ -1343,7 +1544,8 @@ Item {
         onHoveredChanged: root.setBarHovered(hovered)
         // Unplugging a monitor destroys its bar without a leave event, which
         // would strand this surface's tally and hold the peek open for good.
-        Component.onDestruction: if (hovered) root.setBarHovered(false)
+        Component.onDestruction: if (hovered)
+          root.setBarHovered(false)
       }
     }
 
@@ -1365,27 +1567,27 @@ Item {
         rect.height: 1
 
         onAnchoring: {
-          var target = root.tooltipTarget
-          if (!root.targetBelongsToWindow(target, barWindow)) return
-
-          var popupWidth = tooltipWindow.implicitWidth
-          var popupHeight = tooltipWindow.implicitHeight
-          var localX = target.width / 2 - popupWidth / 2
-          var localY = target.height + 6
+          var target = root.tooltipTarget;
+          if (!root.targetBelongsToWindow(target, barWindow))
+            return;
+          var popupWidth = tooltipWindow.implicitWidth;
+          var popupHeight = tooltipWindow.implicitHeight;
+          var localX = target.width / 2 - popupWidth / 2;
+          var localY = target.height + 6;
 
           if (root.position === "bottom") {
-            localY = -popupHeight - 6
+            localY = -popupHeight - 6;
           } else if (root.position === "left") {
-            localX = target.width + 6
-            localY = target.height / 2 - popupHeight / 2
+            localX = target.width + 6;
+            localY = target.height / 2 - popupHeight / 2;
           } else if (root.position === "right") {
-            localX = -popupWidth - 6
-            localY = target.height / 2 - popupHeight / 2
+            localX = -popupWidth - 6;
+            localY = target.height / 2 - popupHeight / 2;
           }
 
-          var point = barWindow.contentItem.mapFromItem(target, localX, localY)
-          tooltipAnchor.rect.x = Math.round(point.x)
-          tooltipAnchor.rect.y = Math.round(point.y)
+          var point = barWindow.contentItem.mapFromItem(target, localX, localY);
+          tooltipAnchor.rect.x = Math.round(point.x);
+          tooltipAnchor.rect.y = Math.round(point.y);
         }
       }
 
@@ -1417,7 +1619,9 @@ Item {
       Item {
         anchors.fill: parent
 
-        CenterModules { anchors.fill: parent }
+        CenterModules {
+          anchors.fill: parent
+        }
 
         LeftModules {
           anchors.left: parent.left
@@ -1439,7 +1643,9 @@ Item {
       Item {
         anchors.fill: parent
 
-        CenterModules { anchors.fill: parent }
+        CenterModules {
+          anchors.fill: parent
+        }
 
         LeftModules {
           anchors.top: parent.top
@@ -1456,14 +1662,20 @@ Item {
     }
   }
 
-  Component { id: emptyModuleComponent; Item { implicitWidth: 0; implicitHeight: 0; visible: false } }
+  Component {
+    id: emptyModuleComponent
+    Item {
+      implicitWidth: 0
+      implicitHeight: 0
+      visible: false
+    }
+  }
 
   component DragGhostPanel: PanelWindow {
     id: ghostWindow
 
     required property var ghostScreen
-    readonly property bool screenMatches: root.barDragScreen === ghostScreen ||
-      (root.barDragScreen && ghostScreen && root.barDragScreen.name && ghostScreen.name && root.barDragScreen.name === ghostScreen.name)
+    readonly property bool screenMatches: root.barDragScreen === ghostScreen || (root.barDragScreen && ghostScreen && root.barDragScreen.name && ghostScreen.name && root.barDragScreen.name === ghostScreen.name)
     readonly property bool active: root.barDragSource && root.barDragScreen && screenMatches
     readonly property var sourceItem: root.barDragSource ? root.barDragSource.activeItem : null
     readonly property int ghostPadding: Style.space(1)
@@ -1497,7 +1709,7 @@ Item {
 
       BorderSurface {
         anchors.fill: parent
-        color: root.transparent ? "transparent" : root.background
+        color: root.transparent ? root.transparentBackground : root.background
         borderSpec: Border.flat(root.barForeground, 1)
         radius: Math.min(Style.cornerRadius, height / 2)
         opacity: root.transparent ? 0.45 : 0.94
@@ -1530,8 +1742,7 @@ Item {
     id: moveGhostWindow
 
     required property var ghostScreen
-    readonly property bool screenMatches: root.barMoveScreen === ghostScreen ||
-      (root.barMoveScreen && ghostScreen && root.barMoveScreen.name && ghostScreen.name && root.barMoveScreen.name === ghostScreen.name)
+    readonly property bool screenMatches: root.barMoveScreen === ghostScreen || (root.barMoveScreen && ghostScreen && root.barMoveScreen.name && ghostScreen.name && root.barMoveScreen.name === ghostScreen.name)
     visible: root.barMoveActive && screenMatches
     color: "transparent"
     exclusionMode: ExclusionMode.Ignore
@@ -1567,22 +1778,25 @@ Item {
         y: modelData === "bottom" ? parent.height - edgeSize : 0
         width: edgeVertical ? edgeSize : parent.width
         height: edgeVertical ? parent.height : edgeSize
-        color: root.transparent ? "transparent" : root.background
+        color: root.transparent ? root.transparentBackground : root.background
         borderSpec: Border.flat(root.barForeground, 1)
         visible: opacity > 0
         opacity: root.barMoveCandidate === modelData ? (root.transparent ? 0.45 : 0.7) : 0
 
         Behavior on opacity {
-          NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
+          NumberAnimation {
+            duration: 140
+            easing.type: Easing.OutCubic
+          }
         }
       }
     }
   }
 
   function findCenterAnchorEntry() {
-    var entries = root.layoutEntries("center")
-    var idx = root.entryIndex(entries, root.centerAnchor)
-    return idx === -1 ? null : entries[idx]
+    var entries = root.layoutEntries("center");
+    var idx = root.entryIndex(entries, root.centerAnchor);
+    return idx === -1 ? null : entries[idx];
   }
 
   component LeftModules: ModuleList {
@@ -1613,7 +1827,9 @@ Item {
       Item {
         anchors.fill: parent
 
-        CenterGestureArea { anchors.fill: parent }
+        CenterGestureArea {
+          anchors.fill: parent
+        }
 
         HoverHandler {
           onHoveredChanged: root.setCenterSectionHovered(hovered)
@@ -1658,7 +1874,9 @@ Item {
       Item {
         anchors.fill: parent
 
-        CenterGestureArea { anchors.fill: parent }
+        CenterGestureArea {
+          anchors.fill: parent
+        }
 
         HoverHandler {
           onHoveredChanged: root.setCenterSectionHovered(hovered)
@@ -1712,70 +1930,74 @@ Item {
     pressAndHoldInterval: 200
 
     function startDrag(x, y) {
-      if (dragging) return
-      dragging = true
-      root.beginBarMove(root.targetWindow(gestureArea))
-      var scenePoint = gestureArea.mapToItem(null, x, y)
-      root.updateBarMove(root.windowScreenPoint(scenePoint, root.barMoveWindow))
+      if (dragging)
+        return;
+      dragging = true;
+      root.beginBarMove(root.targetWindow(gestureArea));
+      var scenePoint = gestureArea.mapToItem(null, x, y);
+      root.updateBarMove(root.windowScreenPoint(scenePoint, root.barMoveWindow));
     }
 
-    onPressed: function(mouse) {
-      dragging = false
-      suppressClick = false
-      pressedX = mouse.x
-      pressedY = mouse.y
+    onPressed: function (mouse) {
+      dragging = false;
+      suppressClick = false;
+      pressedX = mouse.x;
+      pressedY = mouse.y;
     }
 
-    onPressAndHold: function(mouse) {
+    onPressAndHold: function (mouse) {
       // A widget above us propagates its composed press-and-hold down here without
       // ever handing over the grab, so we'd get no release or cancel to end the move.
-      if (!gestureArea.pressed) return
-      startDrag(mouse.x, mouse.y)
+      if (!gestureArea.pressed)
+        return;
+      startDrag(mouse.x, mouse.y);
     }
 
-    onPositionChanged: function(mouse) {
-      if (!(mouse.buttons & Qt.LeftButton)) return
-
+    onPositionChanged: function (mouse) {
+      if (!(mouse.buttons & Qt.LeftButton))
+        return;
       if (!dragging) {
-        var distance = Math.abs(mouse.x - pressedX) + Math.abs(mouse.y - pressedY)
-        if (distance < dragThreshold) return
-        startDrag(mouse.x, mouse.y)
-        return
+        var distance = Math.abs(mouse.x - pressedX) + Math.abs(mouse.y - pressedY);
+        if (distance < dragThreshold)
+          return;
+        startDrag(mouse.x, mouse.y);
+        return;
       }
 
-      var scenePoint = gestureArea.mapToItem(null, mouse.x, mouse.y)
-      root.updateBarMove(root.windowScreenPoint(scenePoint, root.barMoveWindow))
+      var scenePoint = gestureArea.mapToItem(null, mouse.x, mouse.y);
+      root.updateBarMove(root.windowScreenPoint(scenePoint, root.barMoveWindow));
     }
 
-    onReleased: function(mouse) {
-      if (!dragging) return
-      dragging = false
-      suppressClick = true
-      root.finishBarMove()
-      mouse.accepted = true
+    onReleased: function (mouse) {
+      if (!dragging)
+        return;
+      dragging = false;
+      suppressClick = true;
+      root.finishBarMove();
+      mouse.accepted = true;
     }
 
     onCanceled: {
-      dragging = false
-      suppressClick = false
-      root.clearBarMove()
+      dragging = false;
+      suppressClick = false;
+      root.clearBarMove();
     }
 
-    onClicked: function(mouse) {
+    onClicked: function (mouse) {
       if (suppressClick) {
-        suppressClick = false
-        mouse.accepted = true
+        suppressClick = false;
+        mouse.accepted = true;
       }
     }
 
-    onDoubleClicked: function(mouse) {
+    onDoubleClicked: function (mouse) {
       if (suppressClick) {
-        suppressClick = false
-        return
+        suppressClick = false;
+        return;
       }
       if (mouse.button === Qt.LeftButton) {
-        root.toggleTransparency()
-        mouse.accepted = true
+        root.toggleTransparency();
+        mouse.accepted = true;
       }
     }
   }
@@ -1849,18 +2071,21 @@ Item {
     // plugin enabled/disabled, etc.). Reading the `widgets` property creates
     // the binding dependency — the wrapped function call alone wouldn't.
     readonly property var registryComponent: {
-      var w = root.barWidgetRegistry.widgets
-      if (customType) return null
-      var registryName = root.canonicalWidgetId(moduleName)
-      return w[registryName] ? w[registryName].component : null
+      var w = root.barWidgetRegistry.widgets;
+      if (customType)
+        return null;
+      var registryName = root.canonicalWidgetId(moduleName);
+      return w[registryName] ? w[registryName].component : null;
     }
     readonly property bool qmlCustom: customType === "qml"
     readonly property bool commandCustom: customType === "command"
     readonly property bool registered: registryComponent !== null
     readonly property var activeItem: {
-      if (registered) return registryLoader.item
-      if (qmlCustom) return qmlLoader.item
-      return componentLoader.item
+      if (registered)
+        return registryLoader.item;
+      if (qmlCustom)
+        return qmlLoader.item;
+      return componentLoader.item;
     }
     readonly property bool hovered: moduleHover.hovered
     readonly property bool dragSource: root.barDragSource === slot
@@ -1870,10 +2095,11 @@ Item {
     // dot should be along the bar, so it tracks what the module paints
     // instead of a fraction of whatever slot it happens to fill.
     readonly property real panelIndicatorExtent: {
-      var key = root.vertical ? "openPanelIndicatorHeight" : "openPanelIndicatorWidth"
-      var hint = activeItem && key in activeItem ? activeItem[key] : undefined
-      if (hint !== undefined && hint !== null && hint > 0) return Math.round(hint)
-      return Math.max(Style.space(10), Math.round((root.vertical ? slot.height : slot.width) * 0.55))
+      var key = root.vertical ? "openPanelIndicatorHeight" : "openPanelIndicatorWidth";
+      var hint = activeItem && key in activeItem ? activeItem[key] : undefined;
+      if (hint !== undefined && hint !== null && hint > 0)
+        return Math.round(hint);
+      return Math.max(Style.space(10), Math.round((root.vertical ? slot.height : slot.width) * 0.55));
     }
     implicitWidth: activeItem && activeItem.visible ? (root.vertical ? root.barSize : activeItem.implicitWidth) : 0
     implicitHeight: activeItem && activeItem.visible ? activeItem.implicitHeight : 0
@@ -1883,17 +2109,20 @@ Item {
 
     Component.onCompleted: root.registerModuleSlot(slot)
     Component.onDestruction: {
-      if (root.barDragSource === slot) root.clearBarDrag()
-      root.unregisterModuleSlot(slot)
+      if (root.barDragSource === slot)
+        root.clearBarDrag();
+      root.unregisterModuleSlot(slot);
     }
 
-    HoverHandler { id: moduleHover }
+    HoverHandler {
+      id: moduleHover
+    }
 
     BorderSurface {
       visible: slot.dragSource
       anchors.fill: parent
       anchors.margins: Style.space(1)
-      color: root.transparent ? "transparent" : root.background
+      color: root.transparent ? root.transparentBackground : root.background
       borderSpec: Border.flat(root.barForeground, 1)
       radius: Math.min(Style.cornerRadius, height / 2)
       opacity: root.transparent ? 0.22 : 0.32
@@ -1906,8 +2135,8 @@ Item {
       anchors.fill: parent
       opacity: slot.dragSource ? 0.22 : 1.0
       onLoaded: {
-        slot.injectProps()
-        Qt.callLater(slot.injectProps)
+        slot.injectProps();
+        Qt.callLater(slot.injectProps);
       }
     }
 
@@ -1918,8 +2147,8 @@ Item {
       anchors.fill: parent
       opacity: slot.dragSource ? 0.22 : 1.0
       onLoaded: {
-        slot.injectProps()
-        Qt.callLater(slot.injectProps)
+        slot.injectProps();
+        Qt.callLater(slot.injectProps);
       }
     }
 
@@ -1930,8 +2159,8 @@ Item {
       anchors.fill: parent
       opacity: slot.dragSource ? 0.22 : 1.0
       onLoaded: {
-        slot.injectProps()
-        Qt.callLater(slot.injectProps)
+        slot.injectProps();
+        Qt.callLater(slot.injectProps);
       }
     }
 
@@ -1950,16 +2179,15 @@ Item {
       // desktop — so it underlines a top bar, overlines a bottom one, and
       // points inward from a left or right one. It reads as pointing at the
       // panel that opens on that side.
-      x: root.vertical
-        ? (root.position === "left" ? parent.width - width - inset : inset)
-        : Math.round((parent.width - width) / 2)
-      y: root.vertical
-        ? Math.round((parent.height - height) / 2)
-        : (root.position === "top" ? parent.height - height - inset : inset)
+      x: root.vertical ? (root.position === "left" ? parent.width - width - inset : inset) : Math.round((parent.width - width) / 2)
+      y: root.vertical ? Math.round((parent.height - height) / 2) : (root.position === "top" ? parent.height - height - inset : inset)
       z: 50
 
       Behavior on opacity {
-        NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
+        NumberAnimation {
+          duration: 120
+          easing.type: Easing.OutCubic
+        }
       }
     }
 
@@ -1982,78 +2210,80 @@ Item {
       // positioners, and mutating slot.x/slot.y can leave stale offsets that
       // make neighboring modules overlap after a small aborted drag.
 
-      onPressed: function(mouse) {
-        dragging = false
-        suppressClick = false
-        pressedX = mouse.x
-        pressedY = mouse.y
-        root.clearBarDrag()
+      onPressed: function (mouse) {
+        dragging = false;
+        suppressClick = false;
+        pressedX = mouse.x;
+        pressedY = mouse.y;
+        root.clearBarDrag();
       }
 
-      onPositionChanged: function(mouse) {
-        if (!canReorder || !(mouse.buttons & Qt.LeftButton)) return
-
-        var distance = Math.abs(mouse.x - pressedX) + Math.abs(mouse.y - pressedY)
+      onPositionChanged: function (mouse) {
+        if (!canReorder || !(mouse.buttons & Qt.LeftButton))
+          return;
+        var distance = Math.abs(mouse.x - pressedX) + Math.abs(mouse.y - pressedY);
         if (distance >= dragThreshold) {
           if (!dragging) {
-            root.barDragWindow = root.targetWindow(slot.activeItem) || root.targetWindow(slot)
-            root.barDragScreen = root.barDragWindow ? root.barDragWindow.screen : null
-            root.barDragOffsetX = pressedX
-            root.barDragOffsetY = pressedY
-            root.captureBarDragGhost(slot)
-            root.barDragSource = slot
+            root.barDragWindow = root.targetWindow(slot.activeItem) || root.targetWindow(slot);
+            root.barDragScreen = root.barDragWindow ? root.barDragWindow.screen : null;
+            root.barDragOffsetX = pressedX;
+            root.barDragOffsetY = pressedY;
+            root.captureBarDragGhost(slot);
+            root.barDragSource = slot;
           }
-          dragging = true
-          root.hideTooltip(slot.activeItem)
+          dragging = true;
+          root.hideTooltip(slot.activeItem);
         }
 
         if (dragging) {
-          var scenePoint = slot.mapToItem(null, mouse.x, mouse.y)
-          var screenPoint = root.barDragScreenPoint(scenePoint)
-          root.barDragSceneX = scenePoint.x
-          root.barDragSceneY = scenePoint.y
-          root.barDragScreenX = screenPoint.x
-          root.barDragScreenY = screenPoint.y
+          var scenePoint = slot.mapToItem(null, mouse.x, mouse.y);
+          var screenPoint = root.barDragScreenPoint(scenePoint);
+          root.barDragSceneX = scenePoint.x;
+          root.barDragSceneY = scenePoint.y;
+          root.barDragScreenX = screenPoint.x;
+          root.barDragScreenY = screenPoint.y;
 
-          var drop = root.moduleDropAtScene(scenePoint, slot)
-          root.barDragTarget = drop ? drop.slot : null
-          root.barDragAfter = drop ? drop.after : false
-          root.barDragTargetGeometry = drop ? root.dropMarkerRect(drop.slot, drop.after) : null
+          var drop = root.moduleDropAtScene(scenePoint, slot);
+          root.barDragTarget = drop ? drop.slot : null;
+          root.barDragAfter = drop ? drop.after : false;
+          root.barDragTargetGeometry = drop ? root.dropMarkerRect(drop.slot, drop.after) : null;
         }
       }
 
-      onReleased: function(mouse) {
-        var wasDragging = dragging
-        var targetSlot = root.barDragTarget
-        var afterTarget = root.barDragAfter
+      onReleased: function (mouse) {
+        var wasDragging = dragging;
+        var targetSlot = root.barDragTarget;
+        var afterTarget = root.barDragAfter;
 
-        if (wasDragging) suppressClick = true
+        if (wasDragging)
+          suppressClick = true;
 
-        dragging = false
-        root.clearBarDrag()
+        dragging = false;
+        root.clearBarDrag();
 
         if (wasDragging && targetSlot) {
-          root.dropBarModuleAtTarget(slot, targetSlot, afterTarget)
-          mouse.accepted = true
+          root.dropBarModuleAtTarget(slot, targetSlot, afterTarget);
+          mouse.accepted = true;
         } else if (!wasDragging) {
-          mouse.accepted = false
+          mouse.accepted = false;
         }
       }
 
       onCanceled: {
-        dragging = false
-        suppressClick = false
-        root.clearBarDrag()
+        dragging = false;
+        suppressClick = false;
+        root.clearBarDrag();
       }
 
-      onClicked: function(mouse) {
+      onClicked: function (mouse) {
         if (suppressClick) {
-          suppressClick = false
-          mouse.accepted = true
-          return
+          suppressClick = false;
+          mouse.accepted = true;
+          return;
         }
 
-        if (!root.pressModuleClickTarget(slot, mouse.button, mouse.x, mouse.y)) mouse.accepted = false
+        if (!root.pressModuleClickTarget(slot, mouse.button, mouse.x, mouse.y))
+          mouse.accepted = false;
       }
     }
 
@@ -2061,17 +2291,22 @@ Item {
     onModuleSettingsChanged: injectProps()
 
     function injectProps() {
-      var target = activeItem
-      if (!target) return
-      if ("bar" in target) target.bar = firstParty
-        ? root : root.pluginBarApiFor(pluginApiId, moduleName, registered)
-      if ("moduleName" in target) target.moduleName = moduleName
-      if ("settings" in target) target.settings = moduleSettings
+      var target = activeItem;
+      if (!target)
+        return;
+      if ("bar" in target)
+        target.bar = firstParty ? root : root.pluginBarApiFor(pluginApiId, moduleName, registered);
+      if ("moduleName" in target)
+        target.moduleName = moduleName;
+      if ("settings" in target)
+        target.settings = moduleSettings;
     }
 
     Component {
       id: customCommandModuleComponent
-      CustomCommandModule { entry: slot.entry }
+      CustomCommandModule {
+        entry: slot.entry
+      }
     }
   }
 
@@ -2086,17 +2321,17 @@ Item {
     property bool outputActive: false
 
     function setting(name, fallback) {
-      var value = settings ? settings[name] : undefined
-      return value === undefined || value === null ? fallback : value
+      var value = settings ? settings[name] : undefined;
+      return value === undefined || value === null ? fallback : value;
     }
 
     function update(raw) {
-      var data = Util.parseModuleJson(raw)
-      var klass = data.class || data.alt || ""
+      var data = Util.parseModuleJson(raw);
+      var klass = data.class || data.alt || "";
 
-      outputText = data.text || String(raw || "").trim()
-      outputTooltip = data.tooltip || String(setting("tooltip", ""))
-      outputActive = klass === "active" || (Array.isArray(klass) && klass.indexOf("active") !== -1)
+      outputText = data.text || String(raw || "").trim();
+      outputTooltip = data.tooltip || String(setting("tooltip", ""));
+      outputActive = klass === "active" || (Array.isArray(klass) && klass.indexOf("active") !== -1);
     }
 
     bar: root
@@ -2108,16 +2343,17 @@ Item {
     verticalPadding: Number(setting("verticalPadding", 6))
     fontSize: Number(setting("fontSize", 12))
 
-    onPressed: function(button) {
-      var command = ""
+    onPressed: function (button) {
+      var command = "";
       if (button === Qt.RightButton)
-        command = String(setting("onRightClick", ""))
+        command = String(setting("onRightClick", ""));
       else if (button === Qt.MiddleButton)
-        command = String(setting("onMiddleClick", ""))
+        command = String(setting("onMiddleClick", ""));
       else
-        command = String(setting("onClick", ""))
+        command = String(setting("onClick", ""));
 
-      if (command) root.run(command)
+      if (command)
+        root.run(command);
     }
 
     Process {
@@ -2134,7 +2370,7 @@ Item {
       running: String(customRoot.setting("exec", "")) !== ""
       repeat: true
       triggeredOnStart: true
-        onTriggered: root.runProcess(customProc)
+      onTriggered: root.runProcess(customProc)
     }
   }
 }
